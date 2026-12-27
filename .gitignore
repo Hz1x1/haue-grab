@@ -1,0 +1,22 @@
+# 个人配置与运行数据（不要提交！）
+config.json
+session.cookies
+*.cookies
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# 调试产物
+select_debug.html
+*.html.bak
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

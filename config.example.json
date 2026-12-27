@@ -1,0 +1,30 @@
+{
+  "school": "haue",
+  "base_urls": [
+    "http://106.system.haue.edu.cn/jwglxt",
+    "http://124.system.haue.edu.cn/jwglxt",
+    "http://125.system.haue.edu.cn/jwglxt"
+  ],
+  "username": "你的学号",
+  "password": "你的教务系统密码",
+  "rsa_mode": "pkcs1",
+  "kklxdm": "10",
+  "xkkz_id": "",
+  "xkxnm": "",
+  "xkxqm": "",
+  "start_at": "",
+  "early_submit_seconds": 5,
+  "interval": 0.8,
+  "timeout": 8,
+  "slow_interval": 300,
+  "bad_keys": [],
+  "targets": [
+    {
+      "kcmc": "要抢的课程名关键字",
+      "teacher": "",
+      "kch": "",
+      "weekday": "周五",
+      "periods": "1-2"
+    }
+  ]
+}
