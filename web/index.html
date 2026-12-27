@@ -291,11 +291,11 @@
       <h2><span class="num">2</span>抢课策略</h2>
       <div class="form-grid">
         <div class="field">
-          <label for="startAt">开抢时间 <span class="opt">选填，空 = 现在立刻</span></label>
+          <label for="startAt">开抢时间 <span class="opt">选填；选课一开放立即开抢，此时间仅作参考</span></label>
           <input id="startAt" type="datetime-local">
         </div>
         <div class="field">
-          <label for="early">提前多少秒提交 <span class="opt">面对卡顿建议 3–8</span></label>
+          <label for="early">提前多少秒提交 <span class="opt">保留兼容，不再延迟提交</span></label>
           <input id="early" type="number" min="0" max="120" step="1">
         </div>
         <div class="field">
@@ -307,7 +307,7 @@
           <input id="timeout" type="number" min="2" max="60" step="1">
         </div>
         <div class="field">
-          <label for="slowInterval">未到点时的检查间隔（秒）</label>
+          <label for="slowInterval">远离开抢时的检查间隔（秒）</label>
           <input id="slowInterval" type="number" min="5" max="3600" step="5">
         </div>
         <div class="field">
@@ -316,8 +316,8 @@
         </div>
       </div>
       <div class="note">
-        开抢前会先预加载一遍课程列表和选课参数，到点只提交选课请求；响应失败会自动重试。
-        遇到学校选课系统限流或封禁，请放慢轮询间隔，合理使用。
+        启动后会登录并持续检查选课页：选课阶段一开放就立即查询课程并提交（即使早于上面的开抢时间）；
+        距开抢越近检查越频繁，响应失败会自动重试。遇到学校选课系统限流或封禁，请放慢轮询间隔，合理使用。
       </div>
     </section>
   </div>
