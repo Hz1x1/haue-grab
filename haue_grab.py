@@ -280,9 +280,7 @@ class JwClient:
         status, page, final_url = self.http.get(url, referer=self.index_url)
         if status != 200 or looks_like_login(page):
             raise SessionExpired("登录状态已失效，正在重新登录")
-        if ("当前不属于选课时间" in page or "不在选课时间" in page
-                or "当前不属于选课阶段" in page or "不属于选课阶段" in page):
-            self.log("[提示] 教务系统当前提示：不在选课阶段内（页面仍会打开，但暂时没有选课轮次/课程）。")
+        # 不在选课阶段时页面可能仍会打开但没有轮次/课程；等待循环会自行节流，这里不重复刷屏。
         self.page_html = page
         self.page_params = parse_inputs(page)
         self.xkkz_map = parse_xkkz_ids(page)
@@ -861,8 +859,6 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
     except ValueError as e:
         log("[配置错误] %s" % e)
         return 2
-    early_submit = float(cfg.get("early_submit_seconds", 5) or 0)
-    submit_start = (start_ts - early_submit) if start_ts else None
 
     try:
         if client is None:
@@ -900,23 +896,21 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
     slow_interval = float(cfg.get("slow_interval", 300) or 300)
     log("开始抢课，目标：%s" % targets)
     if start_ts:
-        log("计划开抢时间：%s，提前 %.0f 秒开始提交；开抢后轮询间隔 %.2fs"
-            % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start_ts)), early_submit, interval))
+        log("计划开抢时间：%s；选课阶段一开放就立即开始提交（不等计划时间），轮询间隔 %.2fs"
+            % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start_ts)), interval))
     else:
         log("轮询间隔 %.2fs" % interval)
 
     def idle_interval(now):
-        """离抢课还远时降低刷新频率，避免自己把教务系统刷爆，同时保持登录在线。"""
+        """离抢课还远时降低刷新频率；临近/临近过后高频检查选课页，一开放就开抢。"""
         if start_ts is None:
             return max(interval, 5.0)
         remain = start_ts - now
         if remain > 2 * 3600:
             return max(slow_interval, 300.0)
-        if remain > 10 * 60:
-            return 60.0
-        if remain > 3 * 60:
-            return 10.0
-        if remain > 60:
+        if remain > 3600:
+            return 15.0
+        if remain > 0:
             return 2.0
         return 1.0
 
@@ -926,7 +920,6 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
     jobs = {}
     last_try = {}
     waiting_noted = False
-    ready_noted = False
     last_page_refresh = time.time()
 
     def build_job(t):
@@ -1007,7 +1000,7 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
         if not (override_xkkz or client.xkkz_map):
             if not waiting_noted:
                 if start_ts:
-                    log("[等待] 已登录就绪，当前不在选课阶段；计划 %s 开抢，先低频检查（约每 %.0f 秒一次）"
+                    log("[等待] 已登录就绪，当前不在选课阶段；计划 %s 开抢，约每 %.0f 秒检查一次（选课阶段一开放立即提交）"
                         % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start_ts)),
                            idle_interval(now)))
                 else:
@@ -1022,7 +1015,7 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
             log("检测到选课阶段已开放！")
             waiting_noted = False
 
-        if time.time() - last_page_refresh > 30 and start_ts is None:
+        if time.time() - last_page_refresh > 30:
             try:
                 client.load_select_page()
             except SessionExpired:
@@ -1049,29 +1042,12 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
                     log("[提示] 暂未找到匹配「%s」的课程，继续轮询（选课开放或课程放出后会自动发现）"
                         % (t.get("kcmc") or t.get("kch") or ""))
                     missing_noted.add(tk)
-            elif now - job["ts"] > 20.0 and (submit_start is None or time.time() >= submit_start):
+            elif now - job["ts"] > 20.0:
                 built = build_job(t)
                 if built:
                     jobs[tk] = built
 
-        # 3) 未到开抢时间：拿到课程缓存就等，别提前乱发提交
-        if submit_start is not None and time.time() < submit_start:
-            have = [t for t in pending if target_key(t) in jobs]
-            if have and not ready_noted:
-                for t in have:
-                    job = jobs[target_key(t)]
-                    log("[就绪] %s / 教师:%s / 时间:%s 已锁定，等待 %s 开始提交（提前 %.0f 秒）"
-                        % (job["course"].get("kcmc", ""), teacher_name(job["jxb"]),
-                           (schedule_text(job["jxb"]) or "")[:60],
-                           time.strftime("%H:%M:%S", time.localtime(submit_start)), early_submit))
-                ready_noted = True
-            wait = submit_start - time.time()
-            if _sleep(max(0.1, min(wait, 2.0)), stop_event):
-                log("已手动停止。")
-                return 0
-            continue
-
-        # 4) 提交
+        # 3) 提交（检测到选课阶段开放后立即提交，不等计划时间；计划时间只用于之前的低频等待）
         for t in pending:
             if stopped():
                 log("已手动停止。")
@@ -1079,8 +1055,6 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
             tk = target_key(t)
             job = jobs.get(tk)
             if not job:
-                continue
-            if time.time() < (submit_start or 0):
                 continue
             tag = job["tag"]
             rem = remaining(job["jxb"])
@@ -1107,11 +1081,7 @@ def run_grab(cfg, log=None, stop_event=None, client=None):
                 jobs.pop(tk, None)
 
         # 5) 下一轮
-        now = time.time()
-        if submit_start is not None and now < submit_start:
-            delay = max(0.1, min(submit_start - now, 2.0))
-        else:
-            delay = interval + random.uniform(0, 0.25)
+        delay = interval + random.uniform(0, 0.25)
         if _sleep(delay, stop_event):
             log("已手动停止。")
             return 0
